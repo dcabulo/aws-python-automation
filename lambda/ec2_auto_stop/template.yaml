@@ -1,0 +1,81 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Description: >
+  EC2 Auto Stop Lambda — stops non-prod instances on a schedule.
+
+Parameters:
+  Ec2Regions:
+    Type: String
+    Default: "us-east-1"
+    Description: Comma-separated list of regions to scan
+
+  ProtectedTagKey:
+    Type: String
+    Default: "Environment"
+
+  ProtectedTagValue:
+    Type: String
+    Default: "prod"
+
+  DryRun:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+
+  ScheduleExpression:
+    Type: String
+    Default: "cron(0 20 * * ? *)"
+    Description: EventBridge schedule — default 20:00 UTC daily
+
+Globals:
+  Function:
+    Timeout: 300
+    MemorySize: 128
+    Runtime: python3.11
+    Architectures:
+      - arm64
+
+Resources:
+  Ec2AutoStopFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: ec2-auto-stop
+      Handler: handler.lambda_handler
+      CodeUri: .
+      Description: Stops EC2 instances without Environment=prod tag
+      Environment:
+        Variables:
+          EC2_REGIONS: !Ref Ec2Regions
+          PROTECTED_TAG_KEY: !Ref ProtectedTagKey
+          PROTECTED_TAG_VALUE: !Ref ProtectedTagValue
+          DRY_RUN: !Ref DryRun
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - ec2:DescribeInstances
+                - ec2:StopInstances
+              Resource: "*"
+      Events:
+        ScheduledStop:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref ScheduleExpression
+            Name: ec2-auto-stop-schedule
+            Description: Daily EC2 auto-stop trigger
+            Enabled: true
+
+  Ec2AutoStopLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${Ec2AutoStopFunction}"
+      RetentionInDays: 14
+
+Outputs:
+  FunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt Ec2AutoStopFunction.Arn
+  FunctionName:
+    Description: Lambda function name
+    Value: !Ref Ec2AutoStopFunction

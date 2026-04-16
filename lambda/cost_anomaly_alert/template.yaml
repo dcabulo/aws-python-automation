@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Description: >
+  Cost Anomaly Alert Lambda — receives Cost Anomaly Detection events via SNS
+  and forwards a formatted notification to an alert topic.
+
+Parameters:
+  AlertTopicArn:
+    Type: String
+    Description: SNS topic ARN to send formatted alerts to
+
+  Currency:
+    Type: String
+    Default: "USD"
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 128
+    Runtime: python3.11
+    Architectures:
+      - arm64
+
+Resources:
+  # SNS topic that Cost Anomaly Detection will publish to
+  CostAnomalySourceTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: cost-anomaly-detection-source
+      DisplayName: Cost Anomaly Detection Source
+
+  CostAnomalyAlertFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: cost-anomaly-alert
+      Handler: handler.lambda_handler
+      CodeUri: .
+      Description: Formats and forwards Cost Anomaly Detection alerts
+      Environment:
+        Variables:
+          ALERT_TOPIC_ARN: !Ref AlertTopicArn
+          CURRENCY: !Ref Currency
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Ref AlertTopicArn
+      Events:
+        CostAnomalySNS:
+          Type: SNS
+          Properties:
+            Topic: !Ref CostAnomalySourceTopic
+
+  CostAnomalyAlertLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${CostAnomalyAlertFunction}"
+      RetentionInDays: 14
+
+Outputs:
+  FunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt CostAnomalyAlertFunction.Arn
+  SourceTopicArn:
+    Description: SNS topic ARN to configure in Cost Anomaly Detection
+    Value: !Ref CostAnomalySourceTopic
+    Export:
+      Name: !Sub "${AWS::StackName}-SourceTopicArn"
